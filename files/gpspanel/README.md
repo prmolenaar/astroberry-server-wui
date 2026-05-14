@@ -34,7 +34,7 @@ After=multi-user.target
 
 [Service]
 Type=idle
-User=nobody
+User=astroberry
 ExecStart=/usr/bin/python3 DIRECTORY/gpspanel/gpspanel.py
 Restart=always
 RestartSec=5
@@ -44,6 +44,7 @@ WantedBy=multi-user.target
 ```
 
 The above service files assumes you copied the gpspanel directory to **DIRECTORY** - replace **DIRECTORY** with real path to gpspanel on your system.
+The above service files assumes your main user is **astroberry** - in necessary, replace **astroberry** with the main user on your system.
 
 Copy the gpspanel.service file to **/etc/systemd/system**:
 

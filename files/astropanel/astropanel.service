@@ -4,8 +4,8 @@ After=multi-user.target gpsd.socket
 
 [Service]
 Type=idle
-User=nobody
-ExecStart=/usr/bin/python3 /var/www/astropanel/astropanel.py
+User=astroberry
+ExecStart=/home/astroberry/Git/astroberry-server-wui/.venv/bin/python /var/www/astropanel/astropanel.py
 Restart=always
 RestartSec=10
 

@@ -22,7 +22,7 @@ from gevent import monkey; monkey.patch_all()
 from flask import Flask, render_template
 from flask_socketio import SocketIO
 from PIL import Image, ImageDraw
-import time, base64, math, io, sys
+import time, base64, math, io, sys, subprocess, configparser, os
 
 __author__ = 'Radek Kaczorek'
 __copyright__ = 'Copyright 2017  Radek Kaczorek'
@@ -33,6 +33,8 @@ app = Flask(__name__, static_folder='assets')
 socketio = SocketIO(app)
 thread = None
 
+VGPS_CONFIG = '/etc/virtualgps.conf'
+VGPS_PROFILE = 'default'
 
 # define colors for skymap
 white = (255, 255, 255)
@@ -227,6 +229,29 @@ def handle_connect():
 	global thread
 	if thread is None:
 		thread = socketio.start_background_task(target=background_thread)
+
+def write_virtualgps_config(lat, lon, alt):
+	config = configparser.ConfigParser()
+	config[VGPS_PROFILE] = {
+		'latitude': str(lat),
+		'longitude': str(lon),
+		'elevation': str(alt)
+	}
+	with open(VGPS_CONFIG, 'w') as f:
+		config.write(f)
+	subprocess.run(['sudo', 'systemctl', 'enable', 'virtualgps.service'], capture_output=True)
+	subprocess.run(['sudo', 'systemctl', 'restart', 'virtualgps.service'], capture_output=True)
+
+@socketio.on('set_location')
+def handle_set_location(data):
+	write_virtualgps_config(data['lat'], data['lon'], data.get('alt', 0))
+
+@socketio.on('use_gps')
+def handle_use_gps():
+	subprocess.run(['sudo', 'systemctl', 'disable', 'virtualgps.service'], capture_output=True)
+	subprocess.run(['sudo', 'systemctl', 'stop', 'virtualgps.service'], capture_output=True)
+	if os.path.isfile(VGPS_CONFIG):
+		os.remove(VGPS_CONFIG)
 
 if __name__ == '__main__':
 	gpsd_socket = gps3.GPSDSocket()

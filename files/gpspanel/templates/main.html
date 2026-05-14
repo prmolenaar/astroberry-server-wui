@@ -18,16 +18,16 @@
 
 <html>
 <head>
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
-    <meta http-equiv="Content-Language" content="en,en-us"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GPS</title>
-    <link href="assets/css/ol.css" rel="stylesheet" type="text/css">
-    <link href="assets/css/bootstrap.min.css" rel="stylesheet" media="screen">
-    <link href="assets/css/style.css" rel="stylesheet">
-    <script src="assets/js/jquery-3.4.1.min.js"></script>
-    <script src="assets/js/bootstrap.min.js"></script>
-    <script src="assets/js/socket.io.min.js"></script>
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+	<meta http-equiv="Content-Language" content="en,en-us"/>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>GPS</title>
+	<link href="assets/css/ol.css" rel="stylesheet" type="text/css">
+	<link href="assets/css/bootstrap.min.css" rel="stylesheet" media="screen">
+	<link href="assets/css/style.css" rel="stylesheet">
+	<script src="assets/js/jquery-3.4.1.min.js"></script>
+	<script src="assets/js/bootstrap.min.js"></script>
+	<script src="assets/js/socket.io.min.js"></script>
 	<script src="assets/js/ol.js"></script>
 	<script type="text/javascript">
 		function LoadMap() {
@@ -78,6 +78,21 @@
 			});
 
 			map.addLayer(vectorLayer);
+
+			map.on('click', function(evt) {
+				var coords = ol.proj.transform(evt.coordinate, 'EPSG:3857', 'EPSG:4326');
+				current_lat = coords[1].toFixed(6);
+				current_lon = coords[0].toFixed(6);
+				$('#manual_lat').text(current_lat);
+				$('#manual_lon').text(current_lon);
+				UpdateMapPos(parseFloat(current_lon), parseFloat(current_lat));
+				$.getJSON('https://api.open-elevation.com/api/v1/lookup?locations=' + current_lat + ',' + current_lon, function(data) {
+					if (data.results && data.results[0]) {
+						current_alt = data.results[0].elevation.toFixed(1);
+						$('#manual_alt').text(current_alt);
+					}
+				});
+			});
 		}
 		
 		function UpdateMapPos(lon,lat) {
@@ -88,107 +103,138 @@
 			});
 		}
 	</script>
-    <script type="text/javascript">
+	<script type="text/javascript">
 	$(document).ready(function() {
-	var url = location.protocol + '//' + location.hostname + (location.port ? ':' + location.port: '');
-	var socket = io.connect(url, { path: location.pathname + 'socket.io' });
-	socket.on('gpsdata', function(gps) {
-		$("#gpstime").html(gps.gpstime);
-		$("#latitude").html(gps.latitude);
-		$("#longitude").html(gps.longitude);
-		$("#altitude").html(gps.altitude);
-		$("#mode").html(gps.mode);
-		$("#hdop").html(gps.hdop);
-		$("#vdop").html(gps.vdop);
+		var url = location.protocol + '//' + location.hostname + (location.port ? ':' + location.port: '');
+		var socket = io.connect(url, { path: location.pathname + 'socket.io' });
+		var current_lat = '', current_lon = '', current_alt = '';
+		socket.on('gpsdata', function(gps) {
+			current_lat = gps.latitude;
+			current_lon = gps.longitude;
+			current_alt = gps.altitude;
+			$("#gpstime").html(gps.gpstime);
+			$("#latitude").html(gps.latitude);
+			$("#longitude").html(gps.longitude);
+			$("#altitude").html(gps.altitude);
+			$("#mode").html(gps.mode);
+			$("#hdop").html(gps.hdop);
+			$("#vdop").html(gps.vdop);
 
-		if (gps.gpstime) {
-			var d = new Date(gps.gpstime);
-			var date = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).substr(-2) + "-" + ("0" + d.getUTCDate()).substr(-2) + "T" + ("0" + d.getUTCHours()).substr(-2) + ":" + ("0" + d.getUTCMinutes()).substr(-2) + ":" + ("0" + d.getUTCSeconds()).substr(-2);
-			$("#gtime").html(date);
-		}
-
-		if (gps.latitude && gps.longitude) {
-			var lat = gps.latitude;
-			var lon = gps.longitude;
-			var lat_sign, lon_sign;
-
-			UpdateMapPos(lon,lat);
-
-			if (lat < 0) {
-				lat_sign = '-';
-			} else {
-				lat_sign = '';
+			if (gps.gpstime) {
+				var d = new Date(gps.gpstime);
+				var date = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).substr(-2) + "-" + ("0" + d.getUTCDate()).substr(-2) + "T" + ("0" + d.getUTCHours()).substr(-2) + ":" + ("0" + d.getUTCMinutes()).substr(-2) + ":" + ("0" + d.getUTCSeconds()).substr(-2);
+				$("#gtime").html(date);
 			}
 
-                        if (lon < 0) {
-                                lon_sign = '-';
-                        } else {
-                                lon_sign = '';
-                        }
+			if (gps.latitude && gps.longitude) {
+				var lat = gps.latitude;
+				var lon = gps.longitude;
+				var lat_sign, lon_sign;
 
-			lat = Math.abs(lat);
-			lon = Math.abs(lon);
+				UpdateMapPos(lon,lat);
 
-			latdeg = parseInt(lat);
-			latmin = parseInt((lat - latdeg)*3600/60);
-			latsec = ((lat - latdeg - latmin/60)*3600).toFixed(4);
-			londeg = parseInt(lon);
-			lonmin = parseInt((lon - londeg)*3600/60);
-			lonsec = ((lon - londeg - lonmin/60)*3600).toFixed(4);
-			latrad = lat_sign + latdeg + ":" + ("0" + latmin).substr(-2) + ":" + ("0" + latsec).substr(-7);
-			lonrad = lon_sign + londeg + ":" + ("0" + lonmin).substr(-2) + ":" + ("0" + lonsec).substr(-7);
-			$("#lat").html(latrad);
-			$("#lon").html(lonrad);
-		}
-
-		if (gps.sschart) {
-			$("#sschart").attr("src", "data:image/png;base64," + gps.sschart);
-		}
-
-		if (gps.skymap) {
-			$("#skymap").attr("src", "data:image/png;base64," + gps.skymap);
-		}
-
-		if (gps.satellites) {
-			var satellites = "<table><tr><th colspan=5 align=left><h2>Visible Satellites<h2></th></tr><tr><th>PRN</th><th>Elevation</th><th>Azimuth</th><th>SS</th><th>Used</th></tr>";
-			var used;
-			for (const sat in gps.satellites) {
-				if (gps.satellites[sat]['used']) {
-					used = 'Y';
+				if (lat < 0) {
+					lat_sign = '-';
 				} else {
-					used = 'N';
+					lat_sign = '';
 				}
-				satellites = satellites + "<tr align=right><td>" + gps.satellites[sat]['PRN'] + "</td><td>" + gps.satellites[sat]['el'] + "</td><td>" + gps.satellites[sat]['az'] + "</td><td>" + gps.satellites[sat]['ss'] + "</td><td>" + used + "</td></tr>";
+
+				if (lon < 0) {
+					lon_sign = '-';
+				} else {
+					lon_sign = '';
+				}
+
+				lat = Math.abs(lat);
+				lon = Math.abs(lon);
+
+				latdeg = parseInt(lat);
+				latmin = parseInt((lat - latdeg)*3600/60);
+				latsec = ((lat - latdeg - latmin/60)*3600).toFixed(4);
+				londeg = parseInt(lon);
+				lonmin = parseInt((lon - londeg)*3600/60);
+				lonsec = ((lon - londeg - lonmin/60)*3600).toFixed(4);
+				latrad = lat_sign + latdeg + ":" + ("0" + latmin).substr(-2) + ":" + ("0" + latsec).substr(-7);
+				lonrad = lon_sign + londeg + ":" + ("0" + lonmin).substr(-2) + ":" + ("0" + lonsec).substr(-7);
+				$("#lat").html(latrad);
+				$("#lon").html(lonrad);
 			}
-			satellites = satellites + "</table>";
 
-			$("#sats").html(gps.satellites.length);
-			$("#gpssats").html(satellites);
-		}
+			if (gps.sschart) {
+				$("#sschart").attr("src", "data:image/png;base64," + gps.sschart);
+			}
 
-		if (typeof(gps.mode) == 'number') {
-			if (gps.mode == 3) {
-				$("#gpsfix").html('3D');
-				$("#gpsfix").removeClass("blink");
-				$("#gpsfix_obtained").addClass("gpsfix_obtained");
-			} else if (gps.mode == 2) {
-				$("#gpsfix").html('2D');
-				$("#gpsfix").removeClass("blink");
-				$("#gpsfix_obtained").addClass("gpsfix_obtained");
+			if (gps.skymap) {
+				$("#skymap").attr("src", "data:image/png;base64," + gps.skymap);
+			}
+
+			if (gps.satellites) {
+				var satellites = "<table><tr><th colspan=5 align=left><h2>Visible Satellites<h2></th></tr><tr><th>PRN</th><th>Elevation</th><th>Azimuth</th><th>SS</th><th>Used</th></tr>";
+				var used;
+				for (const sat in gps.satellites) {
+					if (gps.satellites[sat]['used']) {
+						used = 'Y';
+					} else {
+						used = 'N';
+					}
+					satellites = satellites + "<tr align=right><td>" + gps.satellites[sat]['PRN'] + "</td><td>" + gps.satellites[sat]['el'] + "</td><td>" + gps.satellites[sat]['az'] + "</td><td>" + gps.satellites[sat]['ss'] + "</td><td>" + used + "</td></tr>";
+				}
+				satellites = satellites + "</table>";
+
+				$("#sats").html(gps.satellites.length);
+				$("#gpssats").html(satellites);
+			}
+
+			if (typeof(gps.mode) == 'number') {
+				if (gps.mode == 3) {
+					$("#gpsfix").html('3D');
+					$("#gpsfix").removeClass("blink");
+					$("#gpsfix_obtained").addClass("gpsfix_obtained");
+				} else if (gps.mode == 2) {
+					$("#gpsfix").html('2D');
+					$("#gpsfix").removeClass("blink");
+					$("#gpsfix_obtained").addClass("gpsfix_obtained");
+				} else {
+					$("#gpsfix").html('waiting...');
+					$("#gpsfix").addClass("blink");
+					$("#gpsfix_obtained").removeClass("gpsfix_obtained");
+				}
+			}
+		});
+
+		var isManual = false;
+		$('#toggle_mode').click(function() {
+			if (isManual) {
+				var lat = parseFloat($('#manual_lat').text());
+				var lon = parseFloat($('#manual_lon').text());
+				var alt = parseFloat($('#manual_alt').text()) || 0;
+				if (isNaN(lat) || isNaN(lon)) {
+					alert('Please enter valid latitude and longitude');
+					return;
+				}
+				socket.emit('set_location', {lat: lat, lon: lon, alt: alt});
+				$('#toggle_mode').text('Set Location');
 			} else {
-				$("#gpsfix").html('waiting...');
-				$("#gpsfix").addClass("blink");
-				$("#gpsfix_obtained").removeClass("gpsfix_obtained");
+				$('#manual_lat').text(current_lat && current_lat !== 'n/a' ? current_lat : '');
+				$('#manual_lon').text(current_lon && current_lon !== 'n/a' ? current_lon : '');
+				$('#manual_alt').text(current_alt && current_alt !== 'n/a' ? current_alt : '0');
+				socket.emit('use_gps');
+				$('#toggle_mode').text('Use GPS');
 			}
-		}
-            });
-        });
-    </script>
+			$('#lat, #lon').toggle();
+			$('#manual_lat, #manual_lon, #manual_alt').toggle();
+			$('#gpsfix_obtained, #gpsfix').toggle();
+			$('#altlabel').toggle();
+			isManual = !isManual;
+		});
+	});
+	</script>
 </head>
 <body onload="LoadMap()">
 	<div class="panel_container">
 		<h1>GPS Information</h1>
 		<div id="displayctl">
+			<button id="toggle_mode">Set Location</button>
 			<button id="togglemap" onclick="togglemap();">Map</button>
 			<button id="toggleskymap" onclick="toggleskymap();">Sky Map</button>
 			<button id="togglegpsdetails" onclick="togglegpsdetails();">GPS Info</button>
@@ -225,10 +271,18 @@
 			<img id="sschart" src=""/>
 		</div>
 		<div id="coordtime">
-			<span class="label">Latitude</span><span id="lat" class="gpsvalues">&nbsp;</span>
-			<span class="label">Longitude</span><span id="lon" class="gpsvalues">&nbsp;</span>
-			<span class="label">UTC time</span><span id="gtime" class="gpsvalues">&nbsp;</span>
-			<span id="gpsfix_obtained" class="label">Fix</span><span id="gpsfix" class="gpsvalues blink">waiting...</span>
+			<span class="label">Latitude</span>
+			<span id="lat" class="gpsvalues">&nbsp;</span>
+			<span id="manual_lat" class="gpsvalues" style="display:none"></span>
+			<span class="label">Longitude</span>
+			<span id="lon" class="gpsvalues">&nbsp;</span>
+			<span id="manual_lon" class="gpsvalues" style="display:none"></span>
+			<span class="label">UTC time</span>
+			<span id="gtime" class="gpsvalues">&nbsp;</span>
+			<span class="label" id="gpsfix_obtained">Fix</span>
+			<span class="label" id="altlabel" style="display:none">Altitude</span>
+			<span id="gpsfix" class="gpsvalues blink">waiting...</span>
+			<span id="manual_alt" class="gpsvalues" style="display:none"></span>
 		</div>
 	</div>
 	<script type="text/javascript">
