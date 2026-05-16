@@ -222,7 +222,12 @@ def shut_down():
 
 @app.route('/')
 def main():
-	return render_template('main.html')
+	config = configparser.ConfigParser()
+	config.read(VGPS_CONFIG)
+	last_lat = config.get(VGPS_PROFILE, 'latitude', fallback='52.237049')
+	last_lon = config.get(VGPS_PROFILE, 'longitude', fallback='5.017532')
+	last_alt = config.get(VGPS_PROFILE, 'elevation', fallback='0')
+	return render_template('main.html', last_lat=last_lat, last_lon=last_lon, last_alt=last_alt)
 
 @socketio.on('connect')
 def handle_connect():

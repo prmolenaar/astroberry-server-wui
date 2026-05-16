@@ -33,9 +33,9 @@
 		function LoadMap() {
 			document.getElementById("map").firstChild.data = "";
 
-			/* Set default to Warsaw, Poland */
-			var lon = 21.017532;
-			var lat = 52.237049;
+			/* Set default from /etc/virtualgps.conf */
+			var lon = parseFloat(last_lon);
+			var lat = parseFloat(last_lat);
 
 			map = new ol.Map({
 				target: "map",
@@ -81,15 +81,29 @@
 
 			map.on('click', function(evt) {
 				var coords = ol.proj.transform(evt.coordinate, 'EPSG:3857', 'EPSG:4326');
-				current_lat = coords[1].toFixed(6);
-				current_lon = coords[0].toFixed(6);
-				$('#manual_lat').text(current_lat);
-				$('#manual_lon').text(current_lon);
-				UpdateMapPos(parseFloat(current_lon), parseFloat(current_lat));
-				$.getJSON('https://api.open-elevation.com/api/v1/lookup?locations=' + current_lat + ',' + current_lon, function(data) {
+				last_lat = coords[1].toFixed(6);
+				last_lon = coords[0].toFixed(6);
+				$('#manual_lat').text(last_lat);
+				$('#manual_lon').text(last_lon);
+				UpdateMapPos(parseFloat(last_lon), parseFloat(last_lat));
+
+				if (!isManual) {
+					$('#lat, #lon').toggle();
+					$('#manual_lat, #manual_lon, #manual_alt').toggle();
+					$('#gpsfix_obtained, #gpsfix').toggle();
+					$('#altlabel').toggle();
+				}
+				$('#toggle_mode').text('Set Position');
+				isManual = true;
+
+				var alt = parseFloat($('#manual_alt').text()) || 0;
+				socket.emit('set_location', {lat: parseFloat(last_lat), lon: parseFloat(last_lon), alt: alt});
+
+				$.getJSON('https://api.open-elevation.com/api/v1/lookup?locations=' + last_lat + ',' + last_lon, function(data) {
 					if (data.results && data.results[0]) {
-						current_alt = data.results[0].elevation.toFixed(1);
-						$('#manual_alt').text(current_alt);
+						last_alt = data.results[0].elevation.toFixed(1);
+						$('#manual_alt').text(last_alt);
+						socket.emit('set_location', {lat: parseFloat(last_lat), lon: parseFloat(last_lon), alt: parseFloat(last_alt)});
 					}
 				});
 			});
@@ -104,10 +118,13 @@
 		}
 	</script>
 	<script type="text/javascript">
+	var socket, isManual = false;
+	var last_lat = '{{ last_lat }}', last_lon = '{{ last_lon }}', last_alt = '{{ last_alt }}';
 	$(document).ready(function() {
 		var url = location.protocol + '//' + location.hostname + (location.port ? ':' + location.port: '');
-		var socket = io.connect(url, { path: location.pathname + 'socket.io' });
+		socket = io.connect(url, { path: location.pathname + 'socket.io' });
 		var current_lat = '', current_lon = '', current_alt = '';
+		$('#toggle_mode').text('Live GPS');
 		socket.on('gpsdata', function(gps) {
 			current_lat = gps.latitude;
 			current_lon = gps.longitude;
@@ -126,7 +143,7 @@
 				$("#gtime").html(date);
 			}
 
-			if (gps.latitude && gps.longitude) {
+			if (!isManual && gps.latitude && gps.longitude) {
 				var lat = gps.latitude;
 				var lon = gps.longitude;
 				var lat_sign, lon_sign;
@@ -202,24 +219,17 @@
 			}
 		});
 
-		var isManual = false;
 		$('#toggle_mode').click(function() {
 			if (isManual) {
-				var lat = parseFloat($('#manual_lat').text());
-				var lon = parseFloat($('#manual_lon').text());
-				var alt = parseFloat($('#manual_alt').text()) || 0;
-				if (isNaN(lat) || isNaN(lon)) {
-					alert('Please enter valid latitude and longitude');
-					return;
-				}
-				socket.emit('set_location', {lat: lat, lon: lon, alt: alt});
-				$('#toggle_mode').text('Set Location');
-			} else {
-				$('#manual_lat').text(current_lat && current_lat !== 'n/a' ? current_lat : '');
-				$('#manual_lon').text(current_lon && current_lon !== 'n/a' ? current_lon : '');
-				$('#manual_alt').text(current_alt && current_alt !== 'n/a' ? current_alt : '0');
 				socket.emit('use_gps');
-				$('#toggle_mode').text('Use GPS');
+				$('#toggle_mode').text('Live GPS');
+			} else {
+				$('#manual_lat').text(last_lat);
+				$('#manual_lon').text(last_lon);
+				$('#manual_alt').text(last_alt);
+				UpdateMapPos(parseFloat(last_lon), parseFloat(last_lat));
+				socket.emit('set_location', {lat: parseFloat(last_lat), lon: parseFloat(last_lon), alt: parseFloat(last_alt)});
+				$('#toggle_mode').text('Set Position');
 			}
 			$('#lat, #lon').toggle();
 			$('#manual_lat, #manual_lon, #manual_alt').toggle();
@@ -234,7 +244,7 @@
 	<div class="panel_container">
 		<h1>GPS Information</h1>
 		<div id="displayctl">
-			<button id="toggle_mode">Set Location</button>
+			<button id="toggle_mode">Live GPS</button>
 			<button id="togglemap" onclick="togglemap();">Map</button>
 			<button id="toggleskymap" onclick="toggleskymap();">Sky Map</button>
 			<button id="togglegpsdetails" onclick="togglegpsdetails();">GPS Info</button>
