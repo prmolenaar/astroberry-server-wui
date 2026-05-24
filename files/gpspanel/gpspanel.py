@@ -22,7 +22,7 @@ from gevent import monkey; monkey.patch_all()
 from flask import Flask, render_template
 from flask_socketio import SocketIO
 from PIL import Image, ImageDraw
-import time, base64, math, io, sys, subprocess, configparser, os
+import time, base64, math, io, sys, configparser
 
 __author__ = 'Radek Kaczorek'
 __copyright__ = 'Copyright 2017  Radek Kaczorek'
@@ -30,7 +30,7 @@ __license__ = 'GPL-3'
 __version__ = '2.0.0'
 
 app = Flask(__name__, static_folder='assets')
-socketio = SocketIO(app)
+socketio = SocketIO(app, cors_allowed_origins="*")
 thread = None
 
 VGPS_CONFIG = '/etc/virtualgps.conf'
@@ -52,27 +52,72 @@ yellow = (255, 255, 0)
 orange = (255, 128, 0)
 
 def background_thread():
-	for new_data in gpsd_socket:
-		if new_data:
-			data_stream.unpack(new_data)
-			if isinstance(data_stream.TPV['mode'], int):
-				socketio.emit('gpsdata', {
-				'mode': data_stream.TPV['mode'],
-				'latitude': data_stream.TPV['lat'],
-				'longitude': data_stream.TPV['lon'],
-				'gpstime': data_stream.TPV['time'],
-				'altitude': data_stream.TPV['alt']
-				})
-			if isinstance(data_stream.SKY['satellites'], list):
-				socketio.emit('gpsdata', {
-				'hdop': data_stream.SKY['hdop'],
-				'vdop': data_stream.SKY['vdop'],
-				'sschart': signal_strength(data_stream.SKY['satellites']),
-				'satellites': data_stream.SKY['satellites'],
-				'skymap': skymap(data_stream.SKY['satellites'])
-				})
-		else:
-			time.sleep(0.1)
+	last_gps_fix = 0
+	while True:
+		try:
+			gpsd_socket = gps3.GPSDSocket()
+			gpsd_socket.connect()
+			gpsd_socket.watch()
+			data_stream = gps3.DataStream()
+		except Exception:
+			time.sleep(5)
+			continue
+
+		try:
+			for new_data in gpsd_socket:
+				if new_data:
+					try:
+						data_stream.unpack(new_data)
+					except Exception:
+						continue
+
+					if isinstance(data_stream.TPV['mode'], int):
+						last_gps_fix = time.time()
+						socketio.emit('gpsdata', {
+						'mode': data_stream.TPV['mode'],
+						'latitude': data_stream.TPV['lat'],
+						'longitude': data_stream.TPV['lon'],
+						'gpstime': data_stream.TPV['time'],
+						'altitude': data_stream.TPV['alt']
+						})
+					if isinstance(data_stream.SKY['satellites'], list):
+						try:
+							sschart = signal_strength(data_stream.SKY['satellites'])
+							skymap_img = skymap(data_stream.SKY['satellites'])
+						except Exception:
+							sschart = None
+							skymap_img = None
+						socketio.emit('gpsdata', {
+						'hdop': data_stream.SKY['hdop'],
+						'vdop': data_stream.SKY['vdop'],
+						'sschart': sschart,
+						'satellites': data_stream.SKY['satellites'],
+						'skymap': skymap_img
+						})
+				else:
+					time.sleep(0.1)
+
+				if time.time() - last_gps_fix > 30:
+					try:
+						config = configparser.ConfigParser()
+						config.read(VGPS_CONFIG)
+						lat = config.get(VGPS_PROFILE, 'latitude')
+						lon = config.get(VGPS_PROFILE, 'longitude')
+						alt = config.get(VGPS_PROFILE, 'elevation', fallback='0')
+						socketio.emit('gpsdata', {
+						'mode': 1,
+						'latitude': lat,
+						'longitude': lon,
+						'gpstime': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()),
+						'altitude': alt
+						})
+						last_gps_fix = time.time()
+					except Exception:
+						pass
+		except Exception:
+			pass
+
+		time.sleep(5)
 
 def signal_strength(satellites):
 	# set image size
@@ -215,8 +260,6 @@ def skymap(satellites):
 	return imgdata_encoded
 
 def shut_down():
-    gpsd_socket.close()
-    print('Keyboard interrupt received\nTerminated by user\nGood Bye.\n')
     sys.exit(1)
 
 
@@ -244,8 +287,6 @@ def write_virtualgps_config(lat, lon, alt):
 	}
 	with open(VGPS_CONFIG, 'w') as f:
 		config.write(f)
-	subprocess.run(['sudo', 'systemctl', 'enable', 'virtualgps.service'], capture_output=True)
-	subprocess.run(['sudo', 'systemctl', 'restart', 'virtualgps.service'], capture_output=True)
 
 @socketio.on('set_location')
 def handle_set_location(data):
@@ -253,17 +294,9 @@ def handle_set_location(data):
 
 @socketio.on('use_gps')
 def handle_use_gps():
-	subprocess.run(['sudo', 'systemctl', 'disable', 'virtualgps.service'], capture_output=True)
-	subprocess.run(['sudo', 'systemctl', 'stop', 'virtualgps.service'], capture_output=True)
-	if os.path.isfile(VGPS_CONFIG):
-		os.remove(VGPS_CONFIG)
+	pass
 
 if __name__ == '__main__':
-	gpsd_socket = gps3.GPSDSocket()
-	gpsd_socket.connect()
-	gpsd_socket.watch()
-	data_stream = gps3.DataStream()
-
 	try:
 		socketio.run(app, host='0.0.0.0', port = 8625, debug=False)
 	except KeyboardInterrupt:

@@ -33,7 +33,7 @@ __license__ = 'GPL-3'
 __version__ = '2.0.0'
 
 app = Flask(__name__, static_folder='assets')
-socketio = SocketIO(app)
+socketio = SocketIO(app, cors_allowed_origins="*")
 thread = None
 
 class gpsTimeout(Exception):
@@ -129,8 +129,8 @@ def get_sun_twilights(observer):
 
 	"""
 	An observer at the North Pole would see the Sun circle the sky at 23.5° above the horizon all day.
-	An observer at 90° – 23.5° = 66.5° would see the Sun spend the whole day on the horizon, making a circle along its circumference.
-	An observer would have to be at 90° – 23.5° – 18° = 48.5° latitude or even further south in order for the Sun to dip low enough for them to observe the level of darkness defined as astronomical twilight.	
+	An observer at 90° ? 23.5° = 66.5° would see the Sun spend the whole day on the horizon, making a circle along its circumference.
+	An observer would have to be at 90° ? 23.5° ? 18° = 48.5° latitude or even further south in order for the Sun to dip low enough for them to observe the level of darkness defined as astronomical twilight.	
 
 	civil twilight = -6
 	nautical twilight = -12
@@ -220,18 +220,24 @@ def get_gps():
 	gps_start_time = datetime.datetime.utcnow()
 	status = 'Trying GPS'
 
-	gpsd_socket = gps3.GPSDSocket()
-	gpsd_socket.connect()
-	gpsd_socket.watch()
-	data_stream = gps3.DataStream()
+	try:
+		gpsd_socket = gps3.GPSDSocket()
+		gpsd_socket.connect()
+		gpsd_socket.watch()
+		data_stream = gps3.DataStream()
+	except Exception:
+		raise gpsTimeout("Cannot connect to gpsd")
 
 	for new_data in gpsd_socket:
 		waiting_time = datetime.datetime.utcnow() - gps_start_time
 		if waiting_time > timeout:
 			raise gpsTimeout("GPS timeout")
 		if new_data:
-			data_stream.unpack(new_data)
-			if data_stream.TPV['lat'] != 'n/a' and int(data_stream.TPV['mode']) == 3:
+			try:
+				data_stream.unpack(new_data)
+			except Exception:
+				continue
+			if data_stream.TPV['lat'] != 'n/a' and int(data_stream.TPV['mode']) >= 2:
 				gps_data.append(data_stream.TPV['lat'])
 				gps_data.append(data_stream.TPV['lon'])
 				gps_data.append(data_stream.TPV['alt'])
@@ -243,7 +249,10 @@ def get_gps():
 			status = status + '.'
 			print("%s" % status, end = '\r')
 
-	gpsd_socket.close()
+	try:
+		gpsd_socket.close()
+	except Exception:
+		pass
 	return gps_data
 
 def get_location():
@@ -272,12 +281,22 @@ def get_location():
 		location.append(position_mode)
 	except gpsTimeout:
 		# no location data - loading defaults
-		latitude = '52.237049'
-		longitude = '21.017532'
-		elevation = 0
-		city = 'Warsaw'
-		alias = 'Demo location'
-		position_mode = 'demo'
+		try:
+			config = configparser.ConfigParser()
+			config.read('/etc/virtualgps.conf')
+			latitude = config.get('default', 'latitude')
+			longitude = config.get('default', 'longitude')
+			elevation = config.get('default', 'elevation', fallback='0')
+			city = 'VirtualGPS'
+			alias = 'VirtualGPS location'
+			position_mode = 'virtualgps'
+		except Exception:
+			latitude = '52.237049'
+			longitude = '21.017532'
+			elevation = 0
+			city = 'Warsaw'
+			alias = 'Demo location'
+			position_mode = 'demo'
 		if DEBUG:
 			print("No location data available. Loading defaults")
 			print(latitude)
